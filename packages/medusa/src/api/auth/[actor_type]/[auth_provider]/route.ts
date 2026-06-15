@@ -37,6 +37,23 @@ export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
   }
 
   if (success && authIdentity) {
+    const permissionlessToken = await generateJwtTokenForAuthIdentity(
+      {
+        authIdentity,
+        actorType: actor_type,
+        authProvider: auth_provider,
+        container: req.scope,
+      },
+      {
+        secret: http.jwtSecret!,
+        expiresIn: http.jwtExpiresIn,
+        // Running a verification is about the auth identity, so we return a token to be able to authenticate the requests
+        // without giving any permissions until the verification is completed.
+        skipActorType: true,
+        options: http.jwtOptions,
+      }
+    )
+
     // Check if verification of the provider entity data is required (such as email verification)
     const { requiresVerification, verification } = await validateVerification(
       req.scope,
@@ -47,28 +64,6 @@ export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
       }
     )
 
-    // Running a verification is about the auth identity, so we return a token to be able to authenticate the requests
-    // without giving any permissions until the verification is completed.
-    const permissionlessAuthIdentity = {
-      ...authIdentity,
-      app_metadata: {},
-      provider_identities: [],
-    }
-
-    const permissionlessToken = await generateJwtTokenForAuthIdentity(
-      {
-        authIdentity: permissionlessAuthIdentity,
-        actorType: actor_type,
-        authProvider: auth_provider,
-        container: req.scope,
-      },
-      {
-        secret: http.jwtSecret!,
-        expiresIn: http.jwtExpiresIn,
-        options: http.jwtOptions,
-      }
-    )
-
     if (requiresVerification && !verification?.verified_at) {
       return res.status(200).json({
         verification_required: true,
@@ -76,31 +71,32 @@ export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
         token: permissionlessToken,
       })
     }
-  }
 
-  if (success && mfa_challenge) {
-    return res.status(200).json({
-      mfa_required: true,
-      mfa_challenge,
-    })
-  }
+    if (mfa_challenge) {
+      return res.status(200).json({
+        mfa_required: true,
+        mfa_challenge,
+        token: permissionlessToken,
+      })
+    }
 
-  if (success && authIdentity) {
-    const token = await generateJwtTokenForAuthIdentity(
-      {
-        authIdentity,
-        actorType: actor_type,
-        authProvider: auth_provider,
-        container: req.scope,
-      },
-      {
-        secret: http.jwtSecret!,
-        expiresIn: http.jwtExpiresIn,
-        options: http.jwtOptions,
-      }
-    )
+    if (success && authIdentity) {
+      const token = await generateJwtTokenForAuthIdentity(
+        {
+          authIdentity,
+          actorType: actor_type,
+          authProvider: auth_provider,
+          container: req.scope,
+        },
+        {
+          secret: http.jwtSecret!,
+          expiresIn: http.jwtExpiresIn,
+          options: http.jwtOptions,
+        }
+      )
 
-    return res.status(200).json({ token })
+      return res.status(200).json({ token })
+    }
   }
 
   throw new MedusaError(

@@ -730,6 +730,7 @@ export default class AuthModuleService
     return {
       success: true,
       mfa_challenge: mfaChallenge,
+      authIdentity: response.authIdentity,
     }
   }
 
